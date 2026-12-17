@@ -164,8 +164,10 @@ def decrypt_source_bundle(encoded_path, expected_sha256, source_revision, versio
 
     with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
         for member in archive.getmembers():
-            name = member.name.lstrip("./")
-            if not name:
+            name = member.name
+            while name.startswith("./"):
+                name = name[2:]
+            if not name or name == ".":
                 continue
             posix = PurePosixPath(name)
             if posix.is_absolute() or ".." in posix.parts or member.issym() or member.islnk():
