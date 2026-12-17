@@ -339,7 +339,7 @@ def verify_org_hub_journey(binary_path, version, data_dir, child_env, phase_pref
                 "org-issue-token",
                 str(auth_dir),
                 "qual-admin",
-                "admin",
+                "org_admin",
                 "org:qual,project:native-check",
                 "native-qualification",
             ],
@@ -445,7 +445,7 @@ def verify_org_hub_journey(binary_path, version, data_dir, child_env, phase_pref
             },
         )
         recall_json = json.dumps(recall_resp)
-        if status != 200 or "qual-fact-1" not in recall_json:
+        if status != 200 or "stores organizational knowledge natively in BloomDB" not in recall_json:
             raise QualificationFailure(
                 f"{phase_prefix}_memory_recall",
                 f"POST /org/memory/recall missing promoted fact: status={status}",
@@ -542,7 +542,7 @@ def check_journey(data_dir, token=None):
     if token is None:
         tok_json = subprocess.check_output([
             "/usr/bin/memoryd", "org-issue-token", str(auth_dir),
-            "rpm-admin", "admin", "org:qual", "rpm-qual"
+            "rpm-admin", "org_admin", "org:qual", "rpm-qual"
         ], text=True)
         token = json.loads(tok_json)["token"]
     with socket.socket() as s:
@@ -583,7 +583,7 @@ def check_journey(data_dir, token=None):
         st, doc = req(f"{{base}}/org/docs/read", "POST", {{"scope": "org:qual", "path": "runbooks/rpm.md"}}, token=token)
         assert st == 200 and doc["sha256"] == want_sha and doc["content_utf8"] == content, (st, doc)
         st, rec = req(f"{{base}}/org/memory/recall", "POST", {{"scopes": ["org:qual"], "query": "MemoryD RPM Fedora", "k": 5}}, token=token)
-        assert st == 200 and "rpm-fact-1" in json.dumps(rec), (st, rec)
+        assert st == 200 and "MemoryD RPM verified natively on Fedora" in json.dumps(rec), (st, rec)
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -620,8 +620,9 @@ print("RPM_LIFECYCLE_PASSED")
                 "-v",
                 f"{rpm_stage}:/pkgs:ro",
                 "fedora:41",
-                "python3",
-                "/pkgs/verify_rpm.py",
+                "bash",
+                "-c",
+                "command -v python3 >/dev/null 2>&1 || dnf install -y -q python3; python3 /pkgs/verify_rpm.py",
             ],
             "rpm_fedora_lifecycle",
             env=child_env,
