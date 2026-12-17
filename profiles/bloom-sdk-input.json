@@ -2,13 +2,13 @@
   "schema_version": 2,
   "source": {
     "repository": "https://git.multivac.network/backstack.io/bloomdb",
-    "revision": "9ed34ee94eb1a2682c2a337dcd86af83bfe3bc87",
+    "revision": "6a0a3f791f22c42b0caac3e1c8dd30722a06fb86",
     "subdirectory": "sdk/embedded"
   },
-  "sdk_version": "0.1.0-alpha.2",
+  "sdk_version": "0.2.0-alpha.1",
   "binding_package_version": "0.1.0",
-  "capability_profile": "headspace-embedded-sdk-v1",
-  "archive_sha256": "822a9d3e88acc3209e804c1f81dbac6c1fe4b6dc5d9f1f07dfe547664b331d3e",
-  "profile_sha256": "42e8254663ace5accfc757271d10f11794d370c89dd2ac4668ad2d8b23709c98",
-  "inventory_sha256": "7482dce9e180186129f855ab5de96b6775c1c00799b51dc38a4a315328fd0a95"
+  "capability_profile": "bloom-embedded-sdk-v2",
+  "archive_sha256": "8fda0eb8c2efc6152f29409abbec155d5ee7ef0f60a7ae33978a820bcc31adfa",
+  "profile_sha256": "6c1d520a05b39949cb43e456c361085fbb0f13ef2528cd86b8d4c93edce42d56",
+  "inventory_sha256": "8ca76f727b1b268700bbf3da74dbf6b9ca6e2be4c18221f0cf567376ac452c12"
 }
