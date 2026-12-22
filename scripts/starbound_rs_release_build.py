@@ -907,14 +907,10 @@ def cmd_build(args):
             receipt["binary_sha256"] = bin_sha
             receipt["binary_bytes"] = built_bin.stat().st_size
 
-            # Prepare standalone binary + producer receipt
+            # Prepare producer receipt (pkg_out must not exist before packagers run)
             pkg_out = work_dir / "packages"
-            pkg_out.mkdir(parents=True, exist_ok=True)
             ext = ".exe" if expected_os == "Windows" else ""
             standalone_name = f"starbound-server-rs-{version}-{target}{ext}"
-            shutil.copyfile(built_bin, pkg_out / standalone_name)
-            if os.name != "nt":
-                (pkg_out / standalone_name).chmod(0o755)
 
             producer_dir = work_dir / "producer"
             producer_dir.mkdir(parents=True, exist_ok=True)
@@ -1006,6 +1002,9 @@ def cmd_build(args):
                     win_cmd += ["--wix", str(args.wix)]
                 run_step(win_cmd, "packaging_windows", cwd=src_dir, env=child_env, timeout=300)
             receipt["packaging"] = "passed"
+            shutil.copyfile(built_bin, pkg_out / standalone_name)
+            if os.name != "nt":
+                (pkg_out / standalone_name).chmod(0o755)
 
             # 4. Run real native installer lifecycle qualification
             receipt["phase"] = "qualification"
