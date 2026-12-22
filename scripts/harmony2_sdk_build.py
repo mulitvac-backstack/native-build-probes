@@ -398,7 +398,39 @@ def install_v_compiler(v_tag, expected_os, target, work_dir, child_env):
         raise BuildFailure("install_v", "v_binary_missing", f"Extracted V binary missing at {v_exe.name}")
     if expected_os != "Windows":
         v_exe.chmod(0o755)
+    patch_v_json2_enum_codegen(root, v_tag)
     return v_exe
+
+
+def patch_v_json2_enum_codegen(v_root, v_tag):
+    """Fix V 0.5.3 generic decode_struct_field enum pointer type mismatch."""
+    decode_v = Path(v_root) / "vlib/json2/decode.v"
+    if not decode_v.is_file():
+        raise BuildFailure("install_v", "v_json2_missing", f"V {v_tag} missing vlib/json2/decode.v")
+    text = decode_v.read_text(encoding="utf-8").replace("\r\n", "\n")
+    already = "$else $if F.unaliased_typ is $enum {\n\t\t\tmut decoded_enum := unsafe { *field }"
+    if already in text:
+        return
+    old = "\t\t} $else {\n\t\t\tmut target := unsafe { field }\n\t\t\tdecoder.decode_value(mut target)!\n\t\t}"
+    new = (
+        "\t\t} $else $if F.unaliased_typ is $enum {\n"
+        "\t\t\tmut decoded_enum := unsafe { *field }\n"
+        "\t\t\tdecoder.decode_value(mut decoded_enum)!\n"
+        "\t\t\tunsafe {\n"
+        "\t\t\t\t*field = decoded_enum\n"
+        "\t\t\t}\n"
+        "\t\t} $else {\n"
+        "\t\t\tmut target := unsafe { field }\n"
+        "\t\t\tdecoder.decode_value(mut target)!\n"
+        "\t\t}"
+    )
+    if text.count(old) != 1:
+        raise BuildFailure(
+            "install_v",
+            "v_json2_patch_failed",
+            f"Expected exact decode_struct_field branch once in V {v_tag} vlib/json2/decode.v (found {text.count(old)})",
+        )
+    decode_v.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
 def validate_sdk_manifest(manifest, target, sdk_version, source_revision):
@@ -557,8 +589,11 @@ def cmd_build(args):
             )
             receipt["v_version"] = v_version_out.strip()[:120]
 
+            vmodules_dir = work_dir / "vmodules"
+            vmodules_dir.mkdir(parents=True, exist_ok=True)
             build_env = dict(child_env)
             build_env["V"] = str(v_exe)
+            build_env["VMODULES"] = str(vmodules_dir)
             build_env["HARMONY2_SOURCE_REVISION"] = source_revision
             build_env["HARMONY2_SDK_VERSION"] = sdk_version
 
