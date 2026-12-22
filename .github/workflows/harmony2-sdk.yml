@@ -14,7 +14,7 @@ on:
       v_tag:
         description: Pinned upstream vlang/v git tag
         required: true
-        default: "0.5.2"
+        default: "0.5.3"
         type: string
       platform:
         description: Target platform set to run

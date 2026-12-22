@@ -350,9 +350,8 @@ V_RELEASE_ASSETS = {
     "x86_64-apple-darwin": "v_macos_x86_64.zip",
     "aarch64-apple-darwin": "v_macos_arm64.zip",
     "x86_64-pc-windows-msvc": "v_windows.zip",
-    # Official V 0.5.2 publishes no windows_arm64 zip; v_windows.zip runs only to
-    # transpile text C source while clang-cl/lib.exe/smoke-test run natively arm64.
-    "aarch64-pc-windows-msvc": "v_windows.zip",
+    # V 0.5.3+ ships an official native windows_arm64 zip.
+    "aarch64-pc-windows-msvc": "v_windows_arm64.zip",
 }
 
 
