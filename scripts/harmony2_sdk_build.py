@@ -344,61 +344,61 @@ def run_captured(command, phase, code, cwd=None, env=None, timeout=1200):
     return proc.stdout, combined
 
 
-def install_v_compiler(v_tag, expected_os, work_dir, child_env):
-    """Shallow-clone pinned vlang/v tag and build the native V compiler."""
+V_RELEASE_ASSETS = {
+    "x86_64-unknown-linux-gnu": "v_linux.zip",
+    "aarch64-unknown-linux-gnu": "v_linux_arm64.zip",
+    "x86_64-apple-darwin": "v_macos_x86_64.zip",
+    "aarch64-apple-darwin": "v_macos_arm64.zip",
+    "x86_64-pc-windows-msvc": "v_windows.zip",
+    # Official V 0.5.2 publishes no windows_arm64 zip; v_windows.zip runs only to
+    # transpile text C source while clang-cl/lib.exe/smoke-test run natively arm64.
+    "aarch64-pc-windows-msvc": "v_windows.zip",
+}
+
+
+def install_v_compiler(v_tag, expected_os, target, work_dir, child_env):
+    """Download the official prebuilt V release zip for v_tag (avoids vc HEAD drift)."""
+    import urllib.request
+    import zipfile
+
+    asset = V_RELEASE_ASSETS.get(target)
+    if not asset:
+        raise BuildFailure("install_v", "v_asset_missing", f"No V release asset mapped for {target}")
+    url = f"https://github.com/vlang/v/releases/download/{v_tag}/{asset}"
+    zip_path = work_dir / asset
     v_dir = work_dir / "vlang"
-    run_captured(
-        ["git", "clone", "--depth", "1", "--branch", v_tag, V_REPO_URL, str(v_dir)],
-        "install_v",
-        "v_clone_failed",
-        cwd=work_dir,
-        env=child_env,
-        timeout=300,
-    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "harmony2-sdk-builder/1.0"})
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            zip_path.write_bytes(resp.read())
+    except Exception as exc:
+        raise BuildFailure("install_v", "v_download_failed", f"Failed to download {asset}", str(exc)) from exc
+
+    v_dir.mkdir(parents=True, exist_ok=True)
     if expected_os == "Windows":
-        # vlang/v 0.5.2 renamed make.bat to makev.bat; support both for tag portability.
-        makev = v_dir / "makev.bat"
-        legacy = v_dir / "make.bat"
-        script = makev if makev.is_file() else legacy
-        if not script.is_file():
-            raise BuildFailure("install_v", "v_build_script_missing", "V Windows build script missing")
-        cmd = f'cmd.exe /d /s /c "call "{script}" -msvc"'
         try:
-            proc = subprocess.run(
-                cmd,
-                cwd=v_dir,
-                env=child_env,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=900,
-                check=False,
-                shell=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            out = (exc.stdout or "") + "\n" + (exc.stderr or "")
-            raise BuildFailure("install_v", "v_build_timeout", "V Windows build timed out", out) from exc
-        if proc.returncode != 0:
-            raise BuildFailure(
-                "install_v",
-                "v_build_failed",
-                f"V Windows build exited with code {proc.returncode}",
-                (proc.stdout or "") + "\n" + (proc.stderr or ""),
-            )
-        v_exe = v_dir / "v.exe"
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(v_dir)
+        except Exception as exc:
+            raise BuildFailure("install_v", "v_extract_failed", f"Failed to extract {asset}", str(exc)) from exc
     else:
         run_captured(
-            ["make"],
+            ["unzip", "-q", str(zip_path), "-d", str(v_dir)],
             "install_v",
-            "v_build_failed",
-            cwd=v_dir,
+            "v_extract_failed",
+            cwd=work_dir,
             env=child_env,
-            timeout=900,
+            timeout=180,
         )
-        v_exe = v_dir / "v"
 
+    # Official zips contain a single top-level `v/` directory.
+    inner = v_dir / "v"
+    root = inner if inner.is_dir() else v_dir
+    v_exe = root / ("v.exe" if expected_os == "Windows" else "v")
     if not v_exe.is_file():
-        raise BuildFailure("install_v", "v_binary_missing", "Built V compiler binary missing")
+        raise BuildFailure("install_v", "v_binary_missing", f"Extracted V binary missing at {v_exe.name}")
+    if expected_os != "Windows":
+        v_exe.chmod(0o755)
     return v_exe
 
 
@@ -547,7 +547,7 @@ def cmd_build(args):
             child_env = clean_child_env(base_env)
 
             receipt["phase"] = "install_v"
-            v_exe = install_v_compiler(v_tag, expected_os, work_dir, child_env)
+            v_exe = install_v_compiler(v_tag, expected_os, target, work_dir, child_env)
             v_version_out, _ = run_captured(
                 [str(v_exe), "version"],
                 "install_v",
