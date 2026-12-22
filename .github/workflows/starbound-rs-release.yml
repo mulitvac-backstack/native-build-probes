@@ -1,0 +1,245 @@
+name: starbound-rs six-target native build, packaging, and qualification
+run-name: starbound-rs ${{ inputs.version }} @ ${{ inputs.source_revision }} [${{ inputs.platform }}]
+on:
+  workflow_dispatch:
+    inputs:
+      source_revision:
+        description: Exact private starbound-rs commit SHA (40 lowercase hex)
+        required: true
+        type: string
+      version:
+        description: Exact starbound-rs Cargo workspace SemVer (for example 0.1.0-alpha.1)
+        required: true
+        type: string
+      bloom_sdk_run_id:
+        description: Successful bloom-sdk.yml run ID containing all six BloomDB 0.2.0-alpha.1 SDK artifacts
+        required: true
+        default: "50175126335"
+        type: string
+      harmony2_sdk_run_id:
+        description: Successful harmony2-sdk.yml run ID containing all six Harmony2 SDK artifacts
+        required: true
+        type: string
+      harmony2_sdk_version:
+        description: Harmony2 SDK SemVer matching the harmony2-sdk.yml run
+        required: true
+        default: "2.1.0-alpha.1"
+        type: string
+      platform:
+        description: Target platform set to run
+        required: true
+        type: choice
+        default: all
+        options: [all, linux, macos, windows]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    if: github.event.repository.private == false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, group: linux}
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, group: linux}
+          - {runner: macos-15-intel, target: x86_64-apple-darwin, group: macos}
+          - {runner: macos-15, target: aarch64-apple-darwin, group: macos}
+          - {runner: windows-2025, target: x86_64-pc-windows-msvc, group: windows}
+          - {runner: windows-11-arm, target: aarch64-pc-windows-msvc, group: windows}
+    env:
+      STARBOUND_SRC_CHUNKS: ${{ vars.STARBOUND_SRC_CHUNKS }}
+      STARBOUND_SRC_SHA256: ${{ vars.STARBOUND_SRC_SHA256 }}
+    steps:
+      - name: Check platform filter
+        id: filter
+        shell: pwsh
+        env:
+          WANT_PLATFORM: ${{ inputs.platform }}
+          MATRIX_GROUP: ${{ matrix.group }}
+        run: |
+          $run = ($env:WANT_PLATFORM -eq "all" -or $env:WANT_PLATFORM -eq $env:MATRIX_GROUP)
+          "run=$($run.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Read trusted public adapter
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Pinned authenticated envelope dependency
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: cryptography==46.0.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Linux native build and packaging prerequisites
+        if: steps.filter.outputs.run == 'true' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev binutils dpkg-dev rpm cpio
+      - name: Windows ephemeral pinned WiX compiler
+        if: steps.filter.outputs.run == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/starbound-wix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Download BloomDB 0.2.0-alpha.1 encrypted SDK artifact
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOOM_SDK_RUN_ID: ${{ inputs.bloom_sdk_run_id }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          gh run download "$env:BLOOM_SDK_RUN_ID" --repo "${{ github.repository }}" --name "bloom-sdk-0.2.0-alpha.1-$env:TARGET" --dir "$env:RUNNER_TEMP/bloom-sdk-artifact"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Download Harmony2 encrypted SDK artifact
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HARMONY2_SDK_RUN_ID: ${{ inputs.harmony2_sdk_run_id }}
+          HARMONY2_SDK_VERSION: ${{ inputs.harmony2_sdk_version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          gh run download "$env:HARMONY2_SDK_RUN_ID" --repo "${{ github.repository }}" --name "harmony2-sdk-$env:HARMONY2_SDK_VERSION-$env:TARGET" --dir "$env:RUNNER_TEMP/harmony2-sdk-artifact"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted starbound-rs source chunks 01-08
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_SRC_01: ${{ secrets.STARBOUND_SRC_01 }}
+          STARBOUND_SRC_02: ${{ secrets.STARBOUND_SRC_02 }}
+          STARBOUND_SRC_03: ${{ secrets.STARBOUND_SRC_03 }}
+          STARBOUND_SRC_04: ${{ secrets.STARBOUND_SRC_04 }}
+          STARBOUND_SRC_05: ${{ secrets.STARBOUND_SRC_05 }}
+          STARBOUND_SRC_06: ${{ secrets.STARBOUND_SRC_06 }}
+          STARBOUND_SRC_07: ${{ secrets.STARBOUND_SRC_07 }}
+          STARBOUND_SRC_08: ${{ secrets.STARBOUND_SRC_08 }}
+        run: |
+          python scripts/starbound_rs_release_build.py append-source --start 1 --end 8 --file "$env:RUNNER_TEMP/starbound-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted starbound-rs source chunks 09-16
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_SRC_09: ${{ secrets.STARBOUND_SRC_09 }}
+          STARBOUND_SRC_10: ${{ secrets.STARBOUND_SRC_10 }}
+          STARBOUND_SRC_11: ${{ secrets.STARBOUND_SRC_11 }}
+          STARBOUND_SRC_12: ${{ secrets.STARBOUND_SRC_12 }}
+          STARBOUND_SRC_13: ${{ secrets.STARBOUND_SRC_13 }}
+          STARBOUND_SRC_14: ${{ secrets.STARBOUND_SRC_14 }}
+          STARBOUND_SRC_15: ${{ secrets.STARBOUND_SRC_15 }}
+          STARBOUND_SRC_16: ${{ secrets.STARBOUND_SRC_16 }}
+        run: |
+          python scripts/starbound_rs_release_build.py append-source --start 9 --end 16 --file "$env:RUNNER_TEMP/starbound-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted starbound-rs source chunks 17-24
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_SRC_17: ${{ secrets.STARBOUND_SRC_17 }}
+          STARBOUND_SRC_18: ${{ secrets.STARBOUND_SRC_18 }}
+          STARBOUND_SRC_19: ${{ secrets.STARBOUND_SRC_19 }}
+          STARBOUND_SRC_20: ${{ secrets.STARBOUND_SRC_20 }}
+          STARBOUND_SRC_21: ${{ secrets.STARBOUND_SRC_21 }}
+          STARBOUND_SRC_22: ${{ secrets.STARBOUND_SRC_22 }}
+          STARBOUND_SRC_23: ${{ secrets.STARBOUND_SRC_23 }}
+          STARBOUND_SRC_24: ${{ secrets.STARBOUND_SRC_24 }}
+        run: |
+          python scripts/starbound_rs_release_build.py append-source --start 17 --end 24 --file "$env:RUNNER_TEMP/starbound-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted starbound-rs source chunks 25-32
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_SRC_25: ${{ secrets.STARBOUND_SRC_25 }}
+          STARBOUND_SRC_26: ${{ secrets.STARBOUND_SRC_26 }}
+          STARBOUND_SRC_27: ${{ secrets.STARBOUND_SRC_27 }}
+          STARBOUND_SRC_28: ${{ secrets.STARBOUND_SRC_28 }}
+          STARBOUND_SRC_29: ${{ secrets.STARBOUND_SRC_29 }}
+          STARBOUND_SRC_30: ${{ secrets.STARBOUND_SRC_30 }}
+          STARBOUND_SRC_31: ${{ secrets.STARBOUND_SRC_31 }}
+          STARBOUND_SRC_32: ${{ secrets.STARBOUND_SRC_32 }}
+        run: |
+          python scripts/starbound_rs_release_build.py append-source --start 25 --end 32 --file "$env:RUNNER_TEMP/starbound-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted starbound-rs source chunks 33-40
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_SRC_33: ${{ secrets.STARBOUND_SRC_33 }}
+          STARBOUND_SRC_34: ${{ secrets.STARBOUND_SRC_34 }}
+          STARBOUND_SRC_35: ${{ secrets.STARBOUND_SRC_35 }}
+          STARBOUND_SRC_36: ${{ secrets.STARBOUND_SRC_36 }}
+          STARBOUND_SRC_37: ${{ secrets.STARBOUND_SRC_37 }}
+          STARBOUND_SRC_38: ${{ secrets.STARBOUND_SRC_38 }}
+          STARBOUND_SRC_39: ${{ secrets.STARBOUND_SRC_39 }}
+          STARBOUND_SRC_40: ${{ secrets.STARBOUND_SRC_40 }}
+        run: |
+          python scripts/starbound_rs_release_build.py append-source --start 33 --end 40 --file "$env:RUNNER_TEMP/starbound-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted starbound-rs source chunks 41-48
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_SRC_41: ${{ secrets.STARBOUND_SRC_41 }}
+          STARBOUND_SRC_42: ${{ secrets.STARBOUND_SRC_42 }}
+          STARBOUND_SRC_43: ${{ secrets.STARBOUND_SRC_43 }}
+          STARBOUND_SRC_44: ${{ secrets.STARBOUND_SRC_44 }}
+          STARBOUND_SRC_45: ${{ secrets.STARBOUND_SRC_45 }}
+          STARBOUND_SRC_46: ${{ secrets.STARBOUND_SRC_46 }}
+          STARBOUND_SRC_47: ${{ secrets.STARBOUND_SRC_47 }}
+          STARBOUND_SRC_48: ${{ secrets.STARBOUND_SRC_48 }}
+        run: |
+          python scripts/starbound_rs_release_build.py append-source --start 41 --end 48 --file "$env:RUNNER_TEMP/starbound-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Native build, test, packaging, and installer lifecycle qualification
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          STARBOUND_ARTIFACT_KEY: ${{ secrets.STARBOUND_ARTIFACT_KEY }}
+          BLOOM_ARTIFACT_KEY: ${{ secrets.BLOOM_ARTIFACT_KEY }}
+          HARMONY2_ARTIFACT_KEY: ${{ secrets.HARMONY2_ARTIFACT_KEY }}
+          STARBOUND_REVISION: ${{ inputs.source_revision }}
+          STARBOUND_VERSION: ${{ inputs.version }}
+          HARMONY2_SDK_VERSION: ${{ inputs.harmony2_sdk_version }}
+          STARBOUND_RUNNER: ${{ matrix.runner }}
+        run: |
+          $buildArgs = @(
+            'scripts/starbound_rs_release_build.py',
+            'build',
+            '--runner', $env:STARBOUND_RUNNER,
+            '--revision', $env:STARBOUND_REVISION,
+            '--version', $env:STARBOUND_VERSION,
+            '--harmony2-sdk-version', $env:HARMONY2_SDK_VERSION,
+            '--source-file', "$env:RUNNER_TEMP/starbound-source.b64",
+            '--bloom-sdk-dir', "$env:RUNNER_TEMP/bloom-sdk-artifact",
+            '--harmony2-sdk-dir', "$env:RUNNER_TEMP/harmony2-sdk-artifact",
+            '--output', "$env:RUNNER_TEMP/starbound-dist"
+          )
+          if ($IsWindows) { $buildArgs += @('--wix', "$env:RUNNER_TEMP/starbound-wix/wix.exe") }
+          python @buildArgs
+          exit $LASTEXITCODE
+      - name: Retain only authenticated encrypted packages and bounded public receipts
+        if: always() && steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: starbound-rs-${{ inputs.version }}-${{ matrix.target }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/starbound-dist/failure-*.aesgcm
+            ${{ runner.temp }}/starbound-dist/failure-*.manifest.json
+            ${{ runner.temp }}/starbound-dist/starbound-rs-*.aesgcm
+            ${{ runner.temp }}/starbound-dist/starbound-rs-*.manifest.json
+            ${{ runner.temp }}/starbound-dist/starbound-rs-build-*.json
+      - name: Remove ephemeral encrypted private source input
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath "$env:RUNNER_TEMP/starbound-source.b64" -ErrorAction SilentlyContinue

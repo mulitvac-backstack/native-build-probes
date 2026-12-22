@@ -1,0 +1,170 @@
+name: Harmony2 six-target embedded native SDK
+run-name: Harmony2 SDK ${{ inputs.sdk_version }} @ ${{ inputs.source_revision }} (v${{ inputs.v_tag }}) [${{ inputs.platform }}]
+on:
+  workflow_dispatch:
+    inputs:
+      source_revision:
+        description: Exact private Harmony2 commit SHA (40 lowercase hex)
+        required: true
+        type: string
+      sdk_version:
+        description: Harmony2 SDK SemVer (for example 2.1.0-alpha.1)
+        required: true
+        type: string
+      v_tag:
+        description: Pinned upstream vlang/v git tag
+        required: true
+        default: "0.5.2"
+        type: string
+      platform:
+        description: Target platform set to run
+        required: true
+        type: choice
+        default: all
+        options: [all, linux, macos, windows]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sdk:
+    if: github.event.repository.private == false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, group: linux}
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, group: linux}
+          - {runner: macos-15-intel, target: x86_64-apple-darwin, group: macos}
+          - {runner: macos-15, target: aarch64-apple-darwin, group: macos}
+          - {runner: windows-2025, target: x86_64-pc-windows-msvc, group: windows}
+          - {runner: windows-11-arm, target: aarch64-pc-windows-msvc, group: windows}
+    env:
+      HARMONY2_SRC_CHUNKS: ${{ vars.HARMONY2_SRC_CHUNKS }}
+      HARMONY2_SRC_SHA256: ${{ vars.HARMONY2_SRC_SHA256 }}
+    steps:
+      - name: Check platform filter
+        id: filter
+        shell: pwsh
+        env:
+          WANT_PLATFORM: ${{ inputs.platform }}
+          MATRIX_GROUP: ${{ matrix.group }}
+        run: |
+          $run = ($env:WANT_PLATFORM -eq "all" -or $env:WANT_PLATFORM -eq $env:MATRIX_GROUP)
+          "run=$($run.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Read trusted public adapter
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Pinned authenticated envelope dependency
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: cryptography==46.0.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Linux native C toolchain prerequisites
+        if: steps.filter.outputs.run == 'true' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential binutils git make
+      - name: Assemble encrypted Harmony2 source chunks 01-08
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          HARMONY2_SRC_01: ${{ secrets.HARMONY2_SRC_01 }}
+          HARMONY2_SRC_02: ${{ secrets.HARMONY2_SRC_02 }}
+          HARMONY2_SRC_03: ${{ secrets.HARMONY2_SRC_03 }}
+          HARMONY2_SRC_04: ${{ secrets.HARMONY2_SRC_04 }}
+          HARMONY2_SRC_05: ${{ secrets.HARMONY2_SRC_05 }}
+          HARMONY2_SRC_06: ${{ secrets.HARMONY2_SRC_06 }}
+          HARMONY2_SRC_07: ${{ secrets.HARMONY2_SRC_07 }}
+          HARMONY2_SRC_08: ${{ secrets.HARMONY2_SRC_08 }}
+        run: |
+          python scripts/harmony2_sdk_build.py append-source --start 1 --end 8 --file "$env:RUNNER_TEMP/harmony2-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted Harmony2 source chunks 09-16
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          HARMONY2_SRC_09: ${{ secrets.HARMONY2_SRC_09 }}
+          HARMONY2_SRC_10: ${{ secrets.HARMONY2_SRC_10 }}
+          HARMONY2_SRC_11: ${{ secrets.HARMONY2_SRC_11 }}
+          HARMONY2_SRC_12: ${{ secrets.HARMONY2_SRC_12 }}
+          HARMONY2_SRC_13: ${{ secrets.HARMONY2_SRC_13 }}
+          HARMONY2_SRC_14: ${{ secrets.HARMONY2_SRC_14 }}
+          HARMONY2_SRC_15: ${{ secrets.HARMONY2_SRC_15 }}
+          HARMONY2_SRC_16: ${{ secrets.HARMONY2_SRC_16 }}
+        run: |
+          python scripts/harmony2_sdk_build.py append-source --start 9 --end 16 --file "$env:RUNNER_TEMP/harmony2-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted Harmony2 source chunks 17-24
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          HARMONY2_SRC_17: ${{ secrets.HARMONY2_SRC_17 }}
+          HARMONY2_SRC_18: ${{ secrets.HARMONY2_SRC_18 }}
+          HARMONY2_SRC_19: ${{ secrets.HARMONY2_SRC_19 }}
+          HARMONY2_SRC_20: ${{ secrets.HARMONY2_SRC_20 }}
+          HARMONY2_SRC_21: ${{ secrets.HARMONY2_SRC_21 }}
+          HARMONY2_SRC_22: ${{ secrets.HARMONY2_SRC_22 }}
+          HARMONY2_SRC_23: ${{ secrets.HARMONY2_SRC_23 }}
+          HARMONY2_SRC_24: ${{ secrets.HARMONY2_SRC_24 }}
+        run: |
+          python scripts/harmony2_sdk_build.py append-source --start 17 --end 24 --file "$env:RUNNER_TEMP/harmony2-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble encrypted Harmony2 source chunks 25-32
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          HARMONY2_SRC_25: ${{ secrets.HARMONY2_SRC_25 }}
+          HARMONY2_SRC_26: ${{ secrets.HARMONY2_SRC_26 }}
+          HARMONY2_SRC_27: ${{ secrets.HARMONY2_SRC_27 }}
+          HARMONY2_SRC_28: ${{ secrets.HARMONY2_SRC_28 }}
+          HARMONY2_SRC_29: ${{ secrets.HARMONY2_SRC_29 }}
+          HARMONY2_SRC_30: ${{ secrets.HARMONY2_SRC_30 }}
+          HARMONY2_SRC_31: ${{ secrets.HARMONY2_SRC_31 }}
+          HARMONY2_SRC_32: ${{ secrets.HARMONY2_SRC_32 }}
+        run: |
+          python scripts/harmony2_sdk_build.py append-source --start 25 --end 32 --file "$env:RUNNER_TEMP/harmony2-source.b64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build native V compiler, Harmony2 embedded SDK, smoke test, and encrypted envelope
+        if: steps.filter.outputs.run == 'true'
+        shell: pwsh
+        env:
+          HARMONY2_ARTIFACT_KEY: ${{ secrets.HARMONY2_ARTIFACT_KEY }}
+          HARMONY2_REVISION: ${{ inputs.source_revision }}
+          HARMONY2_SDK_VERSION: ${{ inputs.sdk_version }}
+          HARMONY2_V_TAG: ${{ inputs.v_tag }}
+          HARMONY2_RUNNER: ${{ matrix.runner }}
+        run: |
+          python scripts/harmony2_sdk_build.py build `
+            --runner $env:HARMONY2_RUNNER `
+            --revision $env:HARMONY2_REVISION `
+            --version $env:HARMONY2_SDK_VERSION `
+            --v-tag $env:HARMONY2_V_TAG `
+            --source-file "$env:RUNNER_TEMP/harmony2-source.b64" `
+            --output "$env:RUNNER_TEMP/harmony2-sdk-dist"
+          exit $LASTEXITCODE
+      - name: Retain only authenticated encrypted SDK and bounded public receipts
+        if: always() && steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harmony2-sdk-${{ inputs.sdk_version }}-${{ matrix.target }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/harmony2-sdk-dist/failure-*.aesgcm
+            ${{ runner.temp }}/harmony2-sdk-dist/failure-*.manifest.json
+            ${{ runner.temp }}/harmony2-sdk-dist/harmony2-sdk-*.aesgcm
+            ${{ runner.temp }}/harmony2-sdk-dist/harmony2-sdk-*.manifest.json
+            ${{ runner.temp }}/harmony2-sdk-dist/harmony2-build-*.json
+      - name: Remove ephemeral encrypted private source input
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath "$env:RUNNER_TEMP/harmony2-source.b64" -ErrorAction SilentlyContinue
